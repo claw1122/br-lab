@@ -3,7 +3,7 @@
 이 문서는 저장소를 공개로 돌리기 **전에** 무엇이 밖에 보이는지 정리한 것입니다.
 현재 저장소는 **Private** 이며, 공개 전환은 사용자 결정 사항입니다.
 
-## 1. 공개되면 그대로 보이는 파일 (15개)
+## 1. 공개되면 그대로 보이는 파일 (16개)
 
 | 경로 | 내용 | 비고 |
 | --- | --- | --- |
@@ -22,6 +22,7 @@
 | `assets/vendor/README.md` | 번들 출처 | 위험 없음 |
 | `worker-template/worker.js` | Cloudflare Worker 프록시 | 키 없음(Secret 사용) |
 | `worker-template/README.md` | 프록시 배포 안내 | 위험 없음 |
+| `docs/public-checklist.md` | 이 문서 | 노출 항목 목록 자체가 공개됨 |
 
 ## 2. 내용 기준 노출 항목
 
