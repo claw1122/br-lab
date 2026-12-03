@@ -1,0 +1,17 @@
+# 개인 설정·비밀값 (절대 커밋 금지)
+.env
+.env.*
+*.key
+*.pem
+
+# 도구 캐시
+node_modules/
+.wrangler/
+__pycache__/
+*.log
+.DS_Store
+Thumbs.db
+
+# 로컬 스크린샷/검증 산출물
+_screenshots/
+_verify/
