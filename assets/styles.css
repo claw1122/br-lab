@@ -752,6 +752,7 @@ footer code { font-family: var(--mono); font-size: 10.5px; color: var(--gold-sof
   .hero h1 { color: #111; font-size: 22pt; }
   .hero h1 em { color: #111; }
   .kpi-value, .pcard h3, .acard h4, .panel h4 { color: #111 !important; }
+  .hero p.lead, .hero .today-line, .sec-eyebrow { color: #333 !important; }
   .kpi-label, .pcard p, .pcard-cat, .tag, .kpi-foot, .result .r-meta { color: #333 !important; }
   .card-grid { grid-template-columns: repeat(2, 1fr); gap: 8px; }
   .kpi-grid { grid-template-columns: repeat(5, 1fr); gap: 6px; }
