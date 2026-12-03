@@ -1,0 +1,405 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="dark">
+<meta name="description" content="BR LAB — 업무·프로젝트·자동화를 한 화면에서 보는 개인 현황판. 외부 CDN 없이 로컬에서 동작합니다.">
+<title>BR LAB · 개인 현황판</title>
+<link rel="stylesheet" href="./assets/styles.css">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%23073a2e'/%3E%3Ctext x='16' y='21' font-size='11' font-family='monospace' fill='%23d8b15c' text-anchor='middle'%3EBR%3C/text%3E%3C/svg%3E">
+<script type="importmap">
+{
+  "imports": {
+    "three": "./assets/vendor/three.module.min.js"
+  }
+}
+</script>
+</head>
+<body class="season-christmas">
+
+<div id="snow-layer" aria-hidden="true"><canvas id="snow-canvas"></canvas></div>
+
+<header class="topbar">
+  <div class="topbar-inner">
+    <div class="brand">
+      <span class="brand-mark" aria-hidden="true">BR</span>
+      <span>BR LAB<small>PERSONAL CONTROL ROOM</small></span>
+    </div>
+    <nav class="quicknav" aria-label="구역 바로가기">
+      <a href="#projects">프로젝트</a>
+      <a href="#week">이번 주</a>
+      <a href="#automation">자동화</a>
+      <a href="#minihome">미니홈피</a>
+      <a href="#world">3D 월드</a>
+      <a href="#console">봇·회의</a>
+    </nav>
+    <button class="season-btn" id="season-toggle" type="button" aria-pressed="true" title="12월 크리스마스 에디션">🎄 시즌</button>
+  </div>
+</header>
+
+<main>
+  <!-- ── 히어로 + KPI ───────────────────────────────────── -->
+  <section class="block hero" id="today">
+    <div class="wrap">
+      <div class="hero-card">
+        <p class="today-line"><span class="dot" aria-hidden="true"></span><span id="today-text">TODAY IS...</span><span aria-hidden="true">·</span><span id="week-no">W--</span></p>
+        <h1>오늘의 BR LAB,<br><em>한 화면에 다 모았습니다.</em></h1>
+        <p class="lead">프로젝트·일정·자동화를 한눈에 보고, 3D 작업실에서 봇들이 도는 모습까지 확인하세요. 모든 데이터는 이 저장소의 <code style="font-family:var(--mono);font-size:12px">assets/data.js</code>에서만 관리합니다.</p>
+        <div class="hero-actions">
+          <a class="btn btn-primary" href="#world">🪐 3D 미니월드 열기</a>
+          <button class="btn btn-crimson" type="button" data-action="meeting">📢 회의 소집</button>
+          <a class="btn" href="#minihome">🏠 미니홈피</a>
+          <button class="btn btn-ghost" type="button" id="print-btn">🖨️ 인쇄용으로 보기</button>
+        </div>
+
+        <div class="kpi-grid" id="kpi-grid" aria-label="핵심 지표">
+          <div class="kpi" data-tone="gold">
+            <div class="kpi-label">🗂️ 진행 중 프로젝트</div>
+            <div class="kpi-value" id="kpi-active">–<span>건</span></div>
+            <div class="kpi-foot" id="kpi-active-foot">상태: 진행중</div>
+          </div>
+          <div class="kpi" data-tone="emerald">
+            <div class="kpi-label">📅 이번 주 일정</div>
+            <div class="kpi-value" id="kpi-week">–<span>건</span></div>
+            <div class="kpi-foot" id="kpi-week-foot">7일 타임라인</div>
+          </div>
+          <div class="kpi" data-tone="emerald">
+            <div class="kpi-label">🤖 가동 중 자동화</div>
+            <div class="kpi-value" id="kpi-auto">–<span>종</span></div>
+            <div class="kpi-foot" id="kpi-auto-foot">미니봇 10종 기준</div>
+          </div>
+          <div class="kpi" data-tone="crimson">
+            <div class="kpi-label">⏳ 대기·심사</div>
+            <div class="kpi-value" id="kpi-pending">–<span>건</span></div>
+            <div class="kpi-foot" id="kpi-pending-foot">승인·검토 대기</div>
+          </div>
+          <div class="kpi" data-tone="emerald">
+            <div class="kpi-label">✅ 완료</div>
+            <div class="kpi-value" id="kpi-done">–<span>건</span></div>
+            <div class="kpi-foot" id="kpi-done-foot">이번 달 누적</div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ── 프로젝트 ──────────────────────────────────────── -->
+  <section class="block" id="projects">
+    <div class="wrap">
+      <div class="sec-head">
+        <div>
+          <p class="sec-eyebrow">PROJECTS</p>
+          <h2 class="sec-title">프로젝트 보드</h2>
+          <p class="sec-sub">4개 카테고리 · 상태 배지 · 검색. 카드의 방 버튼을 누르면 3D 월드의 해당 존으로 이동합니다.</p>
+        </div>
+      </div>
+      <div class="toolbar">
+        <div class="filters" id="filter-tabs" role="tablist" aria-label="카테고리 필터"></div>
+        <div class="search-box">
+          <label class="sr-only" for="project-search">프로젝트 검색</label>
+          <input id="project-search" type="search" placeholder="프로젝트·태그 검색" autocomplete="off">
+        </div>
+      </div>
+      <div class="card-grid" id="project-grid" aria-live="polite"></div>
+    </div>
+  </section>
+
+  <!-- ── 이번 주 ───────────────────────────────────────── -->
+  <section class="block" id="week">
+    <div class="wrap">
+      <div class="sec-head">
+        <div>
+          <p class="sec-eyebrow">THIS WEEK</p>
+          <h2 class="sec-title">이번 주 타임라인 <span id="week-range" style="font-size:13px;font-weight:500;color:var(--cream-3)"></span></h2>
+          <p class="sec-sub">봇이 도는 시간과 직접 하는 일을 한 줄로. 오늘 열은 강조 표시됩니다.</p>
+        </div>
+        <div class="spacer"></div>
+        <button class="btn btn-sm" type="button" id="week-today-btn">오늘로 이동</button>
+      </div>
+      <div class="week-scroller" id="week-grid"></div>
+    </div>
+  </section>
+
+  <!-- ── 자동화 ────────────────────────────────────────── -->
+  <section class="block" id="automation">
+    <div class="wrap">
+      <div class="sec-head">
+        <div>
+          <p class="sec-eyebrow">AUTOMATION</p>
+          <h2 class="sec-title">자동화 파이프라인</h2>
+          <p class="sec-sub">매일 08:00 쇼츠 발행처럼 스스로 도는 루틴은 <b>결과물 미리보기</b>까지 붙여 두었습니다.</p>
+        </div>
+      </div>
+      <div class="auto-grid" id="auto-grid"></div>
+    </div>
+  </section>
+
+  <!-- ── 싸이월드 미니홈피 ─────────────────────────────── -->
+  <section class="block" id="minihome">
+    <div class="wrap">
+      <div class="sec-head">
+        <div>
+          <p class="sec-eyebrow">MINI HOMEPY</p>
+          <h2 class="sec-title">BR LAB 미니홈피</h2>
+          <p class="sec-sub">TODAY/TOTAL · BGM · 일촌평 · 미니룸. 방문 기록은 이 브라우저에만 저장됩니다.</p>
+        </div>
+        <div class="spacer"></div>
+        <span class="tag" style="background:rgba(216,177,92,.14);color:var(--gold-soft);border-color:transparent" id="mh-since-tag">SINCE 2026</span>
+      </div>
+
+      <div class="minihome">
+        <div class="mh-top">
+          <span>CY · BR LAB</span>
+          <span class="mh-since">미니홈피 No.1</span>
+          <span class="mh-dots" aria-hidden="true"><i></i><i></i><i></i></span>
+        </div>
+        <div class="mh-banner" aria-label="오늘의 공지">
+          <span aria-hidden="true">★</span>
+          <span class="marquee">TODAY IS…  &nbsp;·&nbsp;  오늘도 작업실에 불이 켜져 있습니다  &nbsp;·&nbsp;  로봇 10종 정상 가동 중  &nbsp;·&nbsp;  방명록 한 줄 남겨 주세요  &nbsp;·&nbsp;  TODAY IS…  &nbsp;·&nbsp;  오늘도 작업실에 불이 켜져 있습니다  &nbsp;·&nbsp;  로봇 10종 정상 가동 중  &nbsp;·&nbsp;  방명록 한 줄 남겨 주세요  &nbsp;·&nbsp;</span>
+        </div>
+
+        <div class="mh-body">
+          <!-- 프로필 -->
+          <aside class="mh-profile" aria-label="미니 프로필">
+            <div class="mh-photo">
+              <span class="tape" aria-hidden="true"></span>
+              <svg viewBox="0 0 74 90" aria-hidden="true">
+                <rect x="6" y="10" width="62" height="70" rx="10" fill="#0a3b2e" stroke="#d8b15c" stroke-width="1.5"/>
+                <circle cx="37" cy="38" r="14" fill="#f2e7d2"/>
+                <path d="M23 38a14 14 0 0 1 28 0" fill="#123a2f"/>
+                <circle cx="32" cy="39" r="1.8" fill="#14231d"/><circle cx="42" cy="39" r="1.8" fill="#14231d"/>
+                <path d="M32 45q5 4 10 0" stroke="#a4242e" stroke-width="1.6" fill="none" stroke-linecap="round"/>
+                <path d="M20 78c2-14 10-20 17-20s15 6 17 20" fill="#d8b15c" opacity="0.85"/>
+                <path d="M24 26q13-10 26 0l2-8q-15-8-30 0Z" fill="#a4242e"/>
+                <circle cx="52" cy="20" r="3.5" fill="#f7f0e1"/>
+              </svg>
+            </div>
+            <div class="mh-id">
+              <div class="nick">BRH10 <span style="font-weight:500;font-size:11px;color:#8a7a5e">@brlab</span></div>
+              <div class="mood" id="mh-mood">오늘의 기분: 집중 모드</div>
+              <p class="intro">AI 비서 하티비잡스와 함께 운영하는 1인 사업실. 멘토링·컨설팅·채용·자동화를 한 화면에서.</p>
+              <div class="counter">
+                <span>TODAY <b id="today-count">0</b></span>
+                <span>TOTAL <b id="total-count">0</b></span>
+                <span>일촌 <b id="friend-count">3</b></span>
+              </div>
+              <div class="bgm" id="bgm-box">
+                <button type="button" id="bgm-toggle" aria-pressed="false" title="배경음악 재생">▶</button>
+                <div class="bgm-title">AMBIENT No.12<span>Web Audio 합성 · 외부 음원 없음</span></div>
+                <label class="sr-only" for="bgm-vol">볼륨</label>
+                <input type="range" id="bgm-vol" min="0" max="100" value="38" aria-label="볼륨">
+                <div class="eq" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
+              </div>
+            </div>
+          </aside>
+
+          <!-- 미니룸 + 방명록 -->
+          <div style="display:flex;flex-direction:column;gap:10px;min-width:0">
+            <div class="mh-room-wrap">
+              <div class="mh-room-head">
+                <b>MINI ROOM</b> · 작업실
+                <span class="hint">모니터·노트북을 눌러 이동 →</span>
+              </div>
+              <div class="mh-room" id="miniroom">
+                <img src="./assets/studio-room.svg" alt="L자 책상과 모니터 3대, 노트북 2대가 있는 작업실 일러스트" width="800" height="500">
+                <button class="hotspot" type="button" data-goto="projects" style="left:52%;top:42%">🖥️ 모니터 1·2·3 → 프로젝트</button>
+                <button class="hotspot" type="button" data-goto="automation" style="left:84%;top:70%">💻 노트북 → 자동화</button>
+                <button class="hotspot" type="button" data-goto="week" style="left:24%;top:36%">🗓️ 창가 달력 → 이번 주</button>
+                <button class="hotspot" type="button" data-goto="console" style="left:50%;top:15%">🪧 네온사인 → 봇·회의</button>
+              </div>
+              <div class="room-note">기본 미니룸: <code>assets/studio-room.svg</code> — 실제 작업실 사진을 받으면 같은 파일명으로 교체하면 됩니다.</div>
+            </div>
+
+            <div class="guestbook">
+              <h5>✏️ 일촌평 <span style="font-weight:400;color:#9a8a6c;font-size:10.5px">(이 브라우저에만 저장)</span></h5>
+              <form class="gb-form" id="gb-form" autocomplete="off">
+                <label class="sr-only" for="gb-name">이름</label>
+                <input id="gb-name" type="text" maxlength="12" placeholder="이름" style="flex:0 0 78px">
+                <label class="sr-only" for="gb-text">한 줄</label>
+                <input id="gb-text" type="text" maxlength="60" placeholder="한 줄 남겨 주세요">
+                <button type="submit">등록</button>
+              </form>
+              <ul class="gb-list" id="gb-list"></ul>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ── 3D 미니월드 ───────────────────────────────────── -->
+  <section class="block" id="world">
+    <div class="wrap">
+      <div class="sec-head">
+        <div>
+          <p class="sec-eyebrow">3D MINI WORLD</p>
+          <h2 class="sec-title">BR LAB 미니월드 <span class="tag" style="background:rgba(216,177,92,.14);color:var(--gold-soft);border-color:transparent">three.js r160 · 로컬 번들</span></h2>
+          <p class="sec-sub">9개 존 · 브리지 연결 · 실시간 김해 날씨/시각 반영. 모니터·게시판을 클릭하면 화면 안 HUD가 열립니다.</p>
+        </div>
+      </div>
+
+      <div class="world-shell">
+        <div class="world-bar">
+          <div class="grp">
+            <span class="lbl">WARP</span>
+            <div class="warp-list" id="warp-list"></div>
+          </div>
+        </div>
+        <div class="world-bar" style="border-top:0;padding-top:0">
+          <div class="grp">
+            <span class="lbl">CAM</span>
+            <button class="tgl" type="button" data-preset="overview" aria-pressed="true">전체뷰</button>
+            <button class="tgl" type="button" data-preset="studio" aria-pressed="false">작업실</button>
+            <button class="tgl" type="button" data-preset="top" aria-pressed="false">탑뷰</button>
+            <button class="tgl" type="button" data-preset="first" aria-pressed="false">1인칭</button>
+          </div>
+          <div class="grp">
+            <span class="lbl">MOOD</span>
+            <button class="tgl" type="button" data-mood="day" aria-pressed="true">낮</button>
+            <button class="tgl" type="button" data-mood="dusk" aria-pressed="false">노을</button>
+            <button class="tgl" type="button" data-mood="night" aria-pressed="false">밤</button>
+          </div>
+          <div class="grp">
+            <button class="tgl" type="button" id="btn-rotate" aria-pressed="false">🔄 자동 회전</button>
+            <button class="tgl" type="button" id="btn-walk" aria-pressed="false">🚶 산책 모드</button>
+            <button class="tgl" type="button" id="btn-full" aria-pressed="false">⛶ 전체화면</button>
+          </div>
+        </div>
+
+        <div class="stage" id="stage">
+          <canvas id="world-canvas" aria-label="BR LAB 3D 미니월드. 드래그로 회전, 휠로 확대합니다."></canvas>
+          <div class="world-badge" id="world-badge">
+            <b>김해 · BR LAB</b>
+            <div class="wx"><span id="wx-icon">🌤️</span><span id="wx-text">날씨 확인 중…</span></div>
+            <div><span id="world-clock">--:--</span> · <span id="world-season">12월</span></div>
+          </div>
+          <div class="stage-msg" id="stage-msg" hidden></div>
+          <div class="hud" id="hud" hidden>
+            <button class="hud-close" type="button" id="hud-close" aria-label="닫기">✕</button>
+            <div id="hud-body"></div>
+          </div>
+          <div class="stage-hint" id="stage-hint">🖱️ 드래그 회전 · 휠/핀치 줌 · 모니터 클릭 → HUD · WASD 산책</div>
+          <div class="joy" id="joy" data-on="false" aria-hidden="true"><i id="joy-knob"></i></div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ── 봇 · 음성 회의 · 지시함 · AI 설정 ─────────────── -->
+  <section class="block" id="console">
+    <div class="wrap">
+      <div class="sec-head">
+        <div>
+          <p class="sec-eyebrow">MINI BOTS</p>
+          <h2 class="sec-title">미니봇 10종 · 회의실</h2>
+          <p class="sec-sub">로봇은 각자 담당 방을 순찰합니다. 카드를 누르면 상세, 회의 소집을 누르면 12명이 원탁에 모입니다.</p>
+        </div>
+        <div class="spacer"></div>
+        <button class="btn btn-primary" type="button" data-action="meeting">📢 회의 소집 (12명)</button>
+      </div>
+
+      <div class="botgrid" id="bot-grid"></div>
+
+      <div class="console-grid">
+        <!-- 대화 -->
+        <div class="panel">
+          <h4>💬 하티비잡스 · 봇 대화 <span class="tag" style="margin-left:auto">AI 두뇌: <b id="brain-label">내장</b></span></h4>
+          <p class="hint">말로 하거나 글로 하세요. 답변은 <code>[하티비잡스]</code> <code>[쇼츠봇]</code> <code>[액션 아이템]</code> 형식으로 옵니다.</p>
+          <div class="chat-log" id="chat-log" aria-live="polite"></div>
+          <form class="chat-form" id="chat-form" autocomplete="off">
+            <button class="icon-btn" type="button" id="mic-btn" aria-pressed="false" title="음성으로 말하기 (ko-KR)">🎤</button>
+            <label class="sr-only" for="chat-input">지시 입력</label>
+            <input id="chat-input" type="text" placeholder="예: 쇼츠봇 오늘 결과물 보여줘" autocomplete="off">
+            <button class="icon-btn" type="button" id="speak-btn" aria-pressed="true" title="답변을 음성으로 듣기">🔊</button>
+            <button class="btn btn-primary btn-sm" type="submit">전송</button>
+          </form>
+          <div class="chat-tools">
+            <button type="button" data-fill="오늘 일정 브리핑 해줘">오늘 브리핑</button>
+            <button type="button" data-fill="쇼츠봇 오늘 결과물 보여줘">쇼츠 결과물</button>
+            <button type="button" data-fill="대기 중인 심사 건 정리해줘">대기·심사</button>
+            <button type="button" data-fill="이번 주 봇 스케줄 표로 정리해줘">봇 스케줄</button>
+            <button type="button" data-fill="회의 소집">회의 소집</button>
+          </div>
+          <p class="voice-note" id="voice-note">🎧 음성: <b>Web Speech API(ko-KR)</b> 지원 여부를 확인 중입니다. 미지원·권한 차단 시 안내가 표시되고 텍스트 입력은 계속 동작합니다.</p>
+        </div>
+
+        <!-- 지시함 -->
+        <div class="panel">
+          <h4>📥 지시함 <span class="tag" style="margin-left:auto" id="inbox-count">0건</span></h4>
+          <p class="hint">대화에서 <b>“지시로 저장”</b>을 누르거나 봇 카드에서 지시하면 여기에 쌓입니다. GitHub 이슈 본문 복사도 지원합니다.</p>
+          <ul class="inbox-list" id="inbox-list"></ul>
+          <div class="ai-row" style="margin-top:2px">
+            <label for="gh-repo">이슈 저장소 <span style="font-weight:400;color:var(--ink-mute)">(owner/repo · 이 브라우저에만 저장)</span></label>
+            <input id="gh-repo" type="text" placeholder="예: owner/br-lab" autocomplete="off">
+          </div>
+          <div class="ib-actions" style="margin-top:2px">
+            <button type="button" id="inbox-export">📋 전체 이슈 본문 복사</button>
+            <button type="button" id="inbox-clear-done">완료 항목 지우기</button>
+          </div>
+        </div>
+
+        <!-- AI 두뇌 -->
+        <div class="panel wide">
+          <h4>⚙️ AI 두뇌 설정 <span class="tag" style="margin-left:auto" id="ai-status">저장 위치: 이 브라우저(localStorage)</span></h4>
+          <p class="hint">키는 <b>브라우저 localStorage에만</b> 저장되고 저장소 코드에는 절대 들어가지 않습니다. 공개 저장소에 올려도 키는 따라가지 않습니다.</p>
+          <form class="ai-form" id="ai-form">
+            <div class="ai-row">
+              <label for="ai-mode">모드</label>
+              <select id="ai-mode">
+                <option value="builtin">① 기본 내장 — 대시보드 데이터로 로컬 답변 (키 불필요)</option>
+                <option value="proxy">② Cloudflare Worker 프록시 URL</option>
+                <option value="gemini">③ Gemini API 키</option>
+                <option value="openai">④ OpenAI API 키</option>
+              </select>
+            </div>
+            <div class="ai-row" id="row-proxy" hidden>
+              <label for="ai-proxy">Worker URL</label>
+              <input id="ai-proxy" type="url" placeholder="https://<worker>.workers.dev" autocomplete="off">
+            </div>
+            <div class="ai-row" id="row-key" hidden>
+              <label for="ai-key">API 키 <span style="font-weight:400;color:var(--ink-mute)">(로컬 저장 · 저장소에 없음)</span></label>
+              <input id="ai-key" type="password" placeholder="키를 붙여넣으세요" autocomplete="off">
+            </div>
+            <div class="ai-row" id="row-model" hidden>
+              <label for="ai-model">모델</label>
+              <input id="ai-model" type="text" placeholder="예: gemini-2.0-flash / gpt-4o-mini" autocomplete="off">
+            </div>
+            <div class="ai-actions">
+              <button class="btn btn-primary btn-sm" type="submit">저장</button>
+              <button class="btn btn-sm" type="button" id="ai-test">연결 테스트</button>
+              <button class="btn btn-sm" type="button" id="ai-clear">키 삭제</button>
+              <span class="ai-state" id="ai-state">현재: 내장 두뇌</span>
+            </div>
+          </form>
+        </div>
+      </div>
+    </div>
+  </section>
+</main>
+
+<footer>
+  <div class="wrap">
+    <span>BR LAB <code id="build-tag">v0.1.0-local · three.js r160</code></span>
+    <span class="spacer"></span>
+    <span>외부 CDN 없음 · 개인정보 미포함 · <span id="footer-clock">--:--</span></span>
+  </div>
+</footer>
+
+<!-- 공용 모달 -->
+<div class="modal" id="modal" hidden role="dialog" aria-modal="true" aria-labelledby="modal-title">
+  <div class="modal-card">
+    <button class="modal-close" type="button" id="modal-close" aria-label="닫기">✕</button>
+    <div id="modal-content"></div>
+  </div>
+</div>
+
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+<script src="./assets/data.js"></script>
+<script src="./assets/app.js"></script>
+<script src="./assets/cyworld.js"></script>
+<script type="module" src="./assets/world3d.js"></script>
+<script src="./assets/bots-voice.js"></script>
+</body>
+</html>
