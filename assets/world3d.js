@@ -1,6 +1,6 @@
 /* BR LAB — 3D 미니월드 (three.js r160, 로컬 번들)
- * 9개 존 · 브리지 · 캐릭터 2명 · 봇 10종 · 크리스마스 장식 · 실시간 김해 날씨
- * 외부 CDN 사용 없음. WebGL 실패 시 사진 미니룸으로 폴백.
+ * 티티박스 방 하나 · 캐릭터(BRH10) · 라이브창고봇 · 크리스마스 장식 · 실시간 김해 날씨
+ * 외부 CDN 사용 없음. WebGL 실패 시 안내 문구로 폴백.
  */
 import * as THREE from 'three';
 import { OrbitControls } from './vendor/OrbitControls.js';
@@ -9,11 +9,12 @@ const D = window.BRData;
 const ZONES = D ? D.ZONES : [];
 const BOTS = D ? D.BOTS : [];
 
-const CELL = 30;
-const GAP = 8;
-const STEP = CELL + GAP;
-const HALF = STEP + CELL / 2;       // 월드 반경
+const CELL = 30;                    // 방 한 변
+const HALF = CELL / 2 + 6;          // 비·눈이 내리는 범위
+const EDGE = CELL / 2 - 1;          // 산책할 수 있는 경계
 const PLATFORM_Y = 0.9;
+// 라이브창고봇 순찰 경로 (박스 더미와 컨베이어 벨트 둘레)
+const PATROL = [[-11, -1], [5, -1], [12.5, 1], [12.5, 12.5], [-11, 12.5]];
 
 const canvas = document.getElementById('world-canvas');
 const stage = document.getElementById('stage');
@@ -23,7 +24,7 @@ const hudBody = document.getElementById('hud-body');
 
 const state = {
   ready: false, mode: 'orbit', season: true, mood: null, moodManual: false,
-  autoRotate: false, meeting: false, walk: false, weather: null, reduced: false
+  autoRotate: false, walk: false, weather: null, reduced: false
 };
 
 /* ── 유틸 ─────────────────────────────────────────────── */
@@ -32,12 +33,7 @@ const lerp = (a, b, t) => a + (b - a) * t;
 const smooth = (t) => t * t * (3 - 2 * t);
 const rand = (a, b) => a + Math.random() * (b - a);
 
-function zoneCenter(idx) {
-  const c = idx % 3, r = Math.floor(idx / 3);
-  return new THREE.Vector3((c - 1) * STEP, PLATFORM_Y, (r - 1) * STEP);
-}
-function zoneById(id) { return ZONES.findIndex((z) => z.id === id); }
-function zoneOf(id) { const i = zoneById(id); return i < 0 ? zoneCenter(0) : zoneCenter(i); }
+function zoneCenter() { return new THREE.Vector3(0, PLATFORM_Y, 0); }
 
 function mat(color, opts) {
   return new THREE.MeshLambertMaterial(Object.assign({ color }, opts || {}));
@@ -207,364 +203,7 @@ function garlandRun(width, color) {
   return g;
 }
 
-/* ── 존별 인테리어 ────────────────────────────────────── */
-function buildStudio(root) {
-  // 벽 + 창 + 시계 + 액자
-  const wall = box(CELL - 2, 8, 0.7, '#0d4033'); wall.position.set(0, 4, -CELL / 2 + 1.2); root.add(wall);
-  const wallTop = box(CELL - 2, 0.5, 0.9, '#d8b15c'); wallTop.position.set(0, 8.1, -CELL / 2 + 1.2); root.add(wallTop);
-
-  const win = new THREE.Group();
-  const frame = box(9.4, 5.6, 0.25, '#c9a06a'); frame.position.set(-6, 5, -CELL / 2 + 1.7); win.add(frame);
-  const pane = new THREE.Mesh(new THREE.PlaneGeometry(8.6, 4.9), new THREE.MeshBasicMaterial({ color: '#2a6b86' }));
-  pane.position.set(-6, 5, -CELL / 2 + 1.85); win.add(pane);
-  for (let i = 0; i < 5; i++) { // 블라인드
-    const sl = box(8.6, 0.24, 0.12, '#e9dcc0');
-    sl.position.set(-6, 7.1 - i * 0.55, -CELL / 2 + 1.95);
-    win.add(sl);
-  }
-  const cross = box(0.16, 4.9, 0.2, '#c9a06a'); cross.position.set(-6, 5, -CELL / 2 + 1.94); win.add(cross);
-  root.add(win);
-  root.userData.windowPane = pane;
-
-  // 시계
-  const clock = new THREE.Group();
-  const face = cyl(1.0, 1.0, 0.16, '#f7f0e1', 22); face.rotation.x = Math.PI / 2; clock.add(face);
-  const ring = new THREE.Mesh(new THREE.TorusGeometry(1.0, 0.09, 6, 24), mat('#a67b45')); clock.add(ring);
-  const h1 = box(0.07, 0.62, 0.05, '#14231d'); h1.position.set(0, 0.26, 0.12); clock.add(h1);
-  const h2 = box(0.5, 0.07, 0.05, '#14231d'); h2.position.set(0.2, 0, 0.12); clock.add(h2);
-  clock.position.set(9.5, 5.4, -CELL / 2 + 1.6);
-  root.add(clock);
-
-  // 나무 액자
-  [[4.5, 5.6], [7.2, 5.6]].forEach((p, i) => {
-    const f = box(2.2, 2.8, 0.18, i ? '#6b4320' : '#8a5a2b');
-    f.position.set(p[0], p[1], -CELL / 2 + 1.5); root.add(f);
-    const inner = new THREE.Mesh(new THREE.PlaneGeometry(1.7, 2.3), new THREE.MeshBasicMaterial({ color: i ? '#2f8f7a' : '#d8b15c' }));
-    inner.position.set(p[0], p[1], -CELL / 2 + 1.6); root.add(inner);
-  });
-
-  // 네온사인
-  const neonCv = document.createElement('canvas'); neonCv.width = 512; neonCv.height = 128;
-  const ng = neonCv.getContext('2d');
-  if (ng) {
-    ng.clearRect(0, 0, 512, 128);
-    ng.font = '800 86px "Segoe UI", system-ui, sans-serif';
-    ng.textAlign = 'center'; ng.textBaseline = 'middle';
-    ng.shadowColor = '#ffd98a'; ng.shadowBlur = 26;
-    ng.fillStyle = '#ffe7ad'; ng.fillText('BR LAB', 256, 66);
-    ng.fillStyle = '#ffd98a'; ng.fillText('BR LAB', 256, 66);
-  }
-  const neonTex = new THREE.CanvasTexture(neonCv);
-  neonTex.colorSpace = THREE.SRGBColorSpace;
-  const neon = new THREE.Mesh(new THREE.PlaneGeometry(9, 2.25), new THREE.MeshBasicMaterial({ map: neonTex, transparent: true }));
-  neon.position.set(0.5, 6.7, -CELL / 2 + 1.75); root.add(neon);
-  const neonLight = new THREE.PointLight('#ffd98a', 0.55, 26, 2);
-  neonLight.position.set(0.5, 6.4, -CELL / 2 + 4); root.add(neonLight);
-
-  // L자 책상
-  const deskMat = mat('#b98d55');
-  const back = new THREE.Mesh(new THREE.BoxGeometry(13, 0.42, 3.2), deskMat);
-  back.position.set(0, 2.6, -6.2); root.add(back);
-  const side = new THREE.Mesh(new THREE.BoxGeometry(3.2, 0.42, 9), deskMat);
-  side.position.set(6.6, 2.6, -0.4); root.add(side);
-  [[-6, -4.9], [6, -7.3], [-6, -7.3]].forEach((p) => {
-    const leg = box(0.3, 2.5, 0.3, '#6b4320'); leg.position.set(p[0], 1.25, p[1]); root.add(leg);
-  });
-  [[7.2, -4.2], [7.2, 3.4]].forEach((p) => {
-    const leg = box(0.3, 2.5, 0.3, '#6b4320'); leg.position.set(p[0], 1.25, p[1]); root.add(leg);
-  });
-
-  // 모니터 3대
-  const monitors = new THREE.Group();
-  [-4.4, 0, 4.4].forEach((x, i) => {
-    const g = new THREE.Group();
-    const bezel = box(4.0, 2.5, 0.22, '#0b1a17');
-    bezel.position.y = 4.1; g.add(bezel);
-    const scr = new THREE.Mesh(new THREE.PlaneGeometry(3.7, 2.2), new THREE.MeshBasicMaterial({ color: i === 1 ? '#14625a' : '#0d3b3a' }));
-    scr.position.set(0, 4.1, 0.13); g.add(scr);
-    // 화면 위 그래프
-    const bar1 = box(0.5, 1.0, 0.02, i === 1 ? '#ffd98a' : '#a8e6cf'); bar1.position.set(-1.0, 3.9, 0.16); g.add(bar1);
-    const bar2 = box(0.5, 0.7, 0.02, i === 1 ? '#f3a6a0' : '#d8b15c'); bar2.position.set(0, 3.75, 0.16); g.add(bar2);
-    const bar3 = box(0.5, 1.3, 0.02, i === 1 ? '#a8e6cf' : '#ffd98a'); bar3.position.set(1.0, 4.05, 0.16); g.add(bar3);
-    const stand = box(0.4, 0.9, 0.4, '#2a3a35'); stand.position.y = 2.95; g.add(stand);
-    const foot = box(1.7, 0.14, 0.9, '#2a3a35'); foot.position.y = 2.55; g.add(foot);
-    g.position.set(x, 0, -7.2);
-    monitors.add(g);
-  });
-  monitors.userData.hud = 'projects';
-  monitors.userData.label = '모니터 3대 · 프로젝트 보드';
-  root.add(monitors);
-
-  // 노트북 2대 (L자 오른쪽 날개)
-  const laptops = new THREE.Group();
-  [[-1.6, -2.6], [-1.6, 1.0]].forEach((p, i) => {
-    const g = new THREE.Group();
-    const base = box(2.4, 0.16, 1.7, '#2a3a35'); g.add(base);
-    const lid = box(2.4, 1.5, 0.12, '#0b1a17'); lid.position.set(0, 0.78, -0.8); lid.rotation.x = -0.22; g.add(lid);
-    const scr = new THREE.Mesh(new THREE.PlaneGeometry(2.1, 1.25), new THREE.MeshBasicMaterial({ color: i ? '#0d3b3a' : '#14625a' }));
-    scr.position.set(0, 0.78, -0.73); scr.rotation.x = -0.22; g.add(scr);
-    g.position.set(6.6 + p[0] * 0.2, 2.9, p[1] + 1.5);
-    g.rotation.y = -0.35;
-    laptops.add(g);
-  });
-  laptops.userData.hud = 'automation';
-  laptops.userData.label = '노트북 2대 · 자동화';
-  root.add(laptops);
-
-  // 의자 · 화분 · 러그
-  const chair = new THREE.Group();
-  const seat = box(2.4, 0.3, 2.4, '#1b5343'); seat.position.y = 1.5; chair.add(seat);
-  const backr = box(2.4, 2.4, 0.3, '#123a2f'); backr.position.set(0, 2.8, -1.1); chair.add(backr);
-  const pole = cyl(0.16, 0.16, 1.4, '#2a3a35', 8); pole.position.y = 0.7; chair.add(pole);
-  chair.position.set(0, 0, -2.2); root.add(chair);
-
-  const plant = new THREE.Group();
-  const pot = cyl(0.8, 0.6, 1.2, '#8a5a2b', 12); pot.position.y = 0.6; plant.add(pot);
-  for (let i = 0; i < 5; i++) {
-    const leaf = new THREE.Mesh(new THREE.SphereGeometry(0.55, 8, 8), mat('#3f7d6b'));
-    leaf.scale.set(0.5, 1.4, 0.5);
-    leaf.position.set(Math.cos(i * 1.3) * 0.4, 1.6 + i * 0.28, Math.sin(i * 1.3) * 0.4);
-    leaf.rotation.z = Math.cos(i) * 0.5;
-    plant.add(leaf);
-  }
-  plant.position.set(-10, 0, 8); root.add(plant);
-
-  const rug = new THREE.Mesh(new THREE.CircleGeometry(7.5, 28), mat('#0a2b23'));
-  rug.rotation.x = -Math.PI / 2; rug.position.set(0, 0.06, 2); root.add(rug);
-
-  // 게시판
-  const board = new THREE.Group();
-  const bd = box(6.4, 3.6, 0.2, '#c9a06a'); bd.position.set(0, 0, 0); board.add(bd);
-  const paper = new THREE.Mesh(new THREE.PlaneGeometry(5.8, 3.0), new THREE.MeshBasicMaterial({ color: '#f7f0e1' }));
-  paper.position.set(0, 0, 0.12); board.add(paper);
-  for (let i = 0; i < 4; i++) {
-    const note = new THREE.Mesh(new THREE.PlaneGeometry(1.2, 0.9), new THREE.MeshBasicMaterial({ color: ['#ffd98a', '#f3a6a0', '#a8e6cf', '#d8b15c'][i] }));
-    note.position.set(-2.1 + i * 1.4, 0.7 - (i % 2) * 0.5, 0.15); board.add(note);
-  }
-  [-2.4, 2.4].forEach((x) => {
-    const leg = box(0.22, 3.6, 0.22, '#6b4320');
-    leg.position.set(x, -1.8, 0.22); board.add(leg);
-  });
-  board.position.set(-CELL / 2 + 2.4, 4.6, 2.0);
-  board.rotation.y = Math.PI / 2;
-  board.userData.hud = 'week';
-  board.userData.label = '게시판 · 이번 주';
-  root.add(board);
-}
-
-function buildStudy(root) {
-  const wall = box(CELL - 2, 6, 0.6, '#0e3b52'); wall.position.set(0, 3, -CELL / 2 + 1.4); root.add(wall);
-  // 화이트보드
-  const wb = new THREE.Group();
-  const frame = box(9, 4.6, 0.2, '#e6d3ab'); wb.add(frame);
-  const paper = new THREE.Mesh(new THREE.PlaneGeometry(8.4, 4.1), new THREE.MeshBasicMaterial({ color: '#f4f7f2' }));
-  paper.position.z = 0.12; wb.add(paper);
-  for (let i = 0; i < 3; i++) {
-    const line = box(5.5 - i * 1.2, 0.18, 0.02, ['#3a7bd5', '#a4242e', '#3f7d6b'][i]);
-    line.position.set(-1 + i * 0.3, 1.1 - i * 0.9, 0.16); wb.add(line);
-  }
-  wb.position.set(0, 4.6, -CELL / 2 + 1.75); root.add(wb);
-  wb.userData.hud = 'mentoring';
-  wb.userData.label = '화이트보드 · 멘토링';
-  root.add(wb);
-
-  // 원형 테이블 + 의자 6
-  const table = cyl(4.6, 4.6, 0.35, '#c9a06a', 26); table.position.y = 2.3; root.add(table);
-  const legT = cyl(0.5, 0.7, 2.3, '#8a5a2b', 12); legT.position.y = 1.15; root.add(legT);
-  for (let i = 0; i < 6; i++) {
-    const a = (i / 6) * Math.PI * 2;
-    const ch = box(1.8, 0.3, 1.8, '#3a7bd5');
-    ch.position.set(Math.cos(a) * 6.4, 1.2, Math.sin(a) * 6.4);
-    ch.rotation.y = -a;
-    root.add(ch);
-    const bk = box(1.8, 1.6, 0.25, '#2a5fa0');
-    bk.position.set(Math.cos(a) * 7.2, 1.9, Math.sin(a) * 7.2);
-    bk.rotation.y = -a;
-    root.add(bk);
-  }
-  // 스터디 자료
-  for (let i = 0; i < 4; i++) {
-    const b = box(1.2, 0.12, 0.9, ['#d8b15c', '#a4242e', '#3f7d6b', '#f7f0e1'][i]);
-    b.position.set(rand(-2, 2), 2.55, rand(-2, 2)); root.add(b);
-  }
-}
-
-function buildNest(root) {
-  const wall = box(CELL - 2, 5, 0.6, '#3a2b52'); wall.position.set(0, 2.5, -CELL / 2 + 1.4); root.add(wall);
-  // 침대
-  const bed = new THREE.Group();
-  const frame = box(9, 0.7, 6.2, '#8a5a2b'); frame.position.y = 1.2; bed.add(frame);
-  const matt = box(8.4, 0.9, 5.6, '#f2e7d2'); matt.position.y = 1.9; bed.add(matt);
-  const pil = box(3.4, 0.7, 1.6, '#d8b15c'); pil.position.set(0, 2.5, -1.8); bed.add(pil);
-  const quilt = box(5.2, 0.5, 3.2, '#6b4a8f'); quilt.position.set(0, 2.4, 1.0); bed.add(quilt);
-  bed.position.set(-6, 0, -4); bed.rotation.y = 0.15; root.add(bed);
-
-  // 둥지 (nest)
-  const nest = new THREE.Group();
-  const ring = new THREE.Mesh(new THREE.TorusGeometry(2.2, 0.55, 10, 22), mat('#a67b45'));
-  ring.rotation.x = Math.PI / 2; ring.position.y = 0.7; nest.add(ring);
-  for (let i = 0; i < 3; i++) {
-    const egg = new THREE.Mesh(new THREE.SphereGeometry(0.5, 10, 10), mat('#f7f0e1'));
-    egg.scale.set(0.9, 1.2, 0.9);
-    egg.position.set(Math.cos(i * 2.1) * 1.0, 1.05, Math.sin(i * 2.1) * 1.0);
-    nest.add(egg);
-  }
-  nest.position.set(6.5, 0, 3);
-  nest.userData.hud = 'nest';
-  nest.userData.label = '둥지';
-  root.add(nest);
-
-  // 스탠드 + 책장
-  const lamp = new THREE.Group();
-  const pole = cyl(0.12, 0.12, 5, '#2a3a35', 8); pole.position.y = 2.5; lamp.add(pole);
-  const shade = new THREE.Mesh(new THREE.ConeGeometry(1.3, 1.5, 16, 1, true), mat('#d8b15c', { side: THREE.DoubleSide }));
-  shade.position.y = 5.1; shade.rotation.x = Math.PI; lamp.add(shade);
-  const glow = new THREE.PointLight('#ffd98a', 0.8, 18, 2); glow.position.y = 4.7; lamp.add(glow);
-  lamp.position.set(10, 0, -6); root.add(lamp);
-
-  const shelf = box(5.4, 4.2, 1.4, '#6b4320'); shelf.position.set(8, 2.1, -CELL / 2 + 2.4); root.add(shelf);
-  for (let i = 0; i < 8; i++) {
-    const b = box(0.8, 1.0, 1.0, ['#a4242e', '#d8b15c', '#3f7d6b', '#2a5fa0'][i % 4]);
-    b.position.set(6.1 + (i % 4) * 1.25, 1.2 + Math.floor(i / 4) * 2.2, -CELL / 2 + 2.3); root.add(b);
-  }
-}
-
-function buildShorts(root) {
-  const wall = box(CELL - 2, 7, 0.6, '#3d1f1a'); wall.position.set(0, 3.5, -CELL / 2 + 1.4); root.add(wall);
-  // 그린 스크린
-  const gs = new THREE.Mesh(new THREE.PlaneGeometry(12, 6.4), new THREE.MeshBasicMaterial({ color: '#1f6b4f' }));
-  gs.position.set(0, 4.2, -CELL / 2 + 1.75); root.add(gs);
-
-  // 카메라 + 삼각대
-  const cam = new THREE.Group();
-  const body = box(2.6, 1.7, 1.9, '#2a3a35'); cam.add(body);
-  const lens = cyl(0.55, 0.65, 1.1, '#0b1a17', 16); lens.rotation.x = Math.PI / 2; lens.position.z = 1.4; cam.add(lens);
-  const lensGlow = new THREE.Mesh(new THREE.CircleGeometry(0.45, 16), new THREE.MeshBasicMaterial({ color: '#4fc3f7' }));
-  lensGlow.position.z = 1.98; cam.add(lensGlow);
-  const stand = cyl(0.1, 0.1, 4, '#3f4a44', 8); stand.position.y = -2.6; cam.add(stand);
-  cam.position.set(-4.5, 4.4, 4.5); cam.rotation.y = -0.5;
-  cam.userData.hud = 'shorts';
-  cam.userData.label = '쇼츠 카메라 · 오늘 결과물';
-  root.add(cam);
-
-  // 링라이트
-  const ring = new THREE.Group();
-  const torus = new THREE.Mesh(new THREE.TorusGeometry(2.0, 0.18, 8, 30), new THREE.MeshBasicMaterial({ color: '#fff3d0' }));
-  ring.add(torus);
-  const rl = new THREE.PointLight('#fff3d0', 1.1, 22, 2); ring.add(rl);
-  const rstand = cyl(0.1, 0.1, 4.4, '#3f4a44', 8); rstand.position.y = -3; ring.add(rstand);
-  ring.position.set(6.5, 5.4, 2.5); ring.rotation.y = -0.4; root.add(ring);
-
-  // 편집 데스크
-  const desk = box(8, 0.4, 3.4, '#8a5a2b'); desk.position.set(4, 2.4, -8); root.add(desk);
-  const mon = box(4.6, 2.6, 0.2, '#0b1a17'); mon.position.set(4, 4.0, -8.4); root.add(mon);
-  const ms = new THREE.Mesh(new THREE.PlaneGeometry(4.2, 2.3), new THREE.MeshBasicMaterial({ color: '#5a2a2a' }));
-  ms.position.set(4, 4.0, -8.28); root.add(ms);
-  [-0.5, 0.5].forEach((x, i) => {
-    const tl = box(1.6, 0.25, 1.0, ['#e2643e', '#d8b15c'][i]);
-    tl.position.set(4 + x, 2.65, -7.4); root.add(tl);
-  });
-  // 클랩보드
-  const clap = box(1.4, 1.0, 0.12, '#f7f0e1'); clap.position.set(9, 3.1, -3); clap.rotation.y = 0.4; root.add(clap);
-}
-
-function buildTeatime(root) {
-  // 원탁 (회의 장소)
-  const table = cyl(5.2, 5.2, 0.4, '#c9a06a', 30); table.position.y = 2.4; root.add(table);
-  const cloth = cyl(5.35, 5.35, 0.12, '#a4242e', 30); cloth.position.y = 2.62; root.add(cloth);
-  const leg = cyl(0.7, 1.0, 2.4, '#8a5a2b', 14); leg.position.y = 1.2; root.add(leg);
-  // 의자 12
-  for (let i = 0; i < 12; i++) {
-    const a = (i / 12) * Math.PI * 2;
-    const ch = box(1.7, 0.26, 1.7, i % 3 === 0 ? '#d8b15c' : '#2a3a35');
-    ch.position.set(Math.cos(a) * 7.4, 1.3, Math.sin(a) * 7.4); ch.rotation.y = -a; root.add(ch);
-    const bk = box(1.7, 1.2, 0.22, '#1b5343');
-    bk.position.set(Math.cos(a) * 8.1, 1.9, Math.sin(a) * 8.1); bk.rotation.y = -a; root.add(bk);
-  }
-  // 컵들
-  for (let i = 0; i < 5; i++) {
-    const cup = cyl(0.32, 0.26, 0.5, '#f7f0e1', 12);
-    const a = i * 1.2;
-    cup.position.set(Math.cos(a) * 2.6, 2.9, Math.sin(a) * 2.6); root.add(cup);
-  }
-  // 소파
-  const sofa = new THREE.Group();
-  const seat = box(7, 1.2, 2.6, '#6b4a8f'); seat.position.y = 1.1; sofa.add(seat);
-  const backr = box(7, 2.2, 0.6, '#543a70'); backr.position.set(0, 2.4, -1.1); sofa.add(backr);
-  const armL = box(0.7, 1.8, 2.6, '#543a70'); armL.position.set(-3.4, 1.5, 0); sofa.add(armL);
-  const armR = box(0.7, 1.8, 2.6, '#543a70'); armR.position.set(3.4, 1.5, 0); sofa.add(armR);
-  sofa.position.set(0, 0, 11); sofa.rotation.y = Math.PI; root.add(sofa);
-
-  // 커피 머신
-  const machine = box(2.4, 3.4, 1.8, '#3f4a44'); machine.position.set(-9.5, 1.7, -8); root.add(machine);
-  const mtop = box(2.4, 0.4, 1.8, '#d8b15c'); mtop.position.set(-9.5, 3.4, -8); root.add(mtop);
-  const spout = cyl(0.16, 0.16, 0.7, '#2a3a35', 8); spout.position.set(-9.5, 2.6, -7.0); root.add(spout);
-}
-
-function buildClass(root) {
-  // 책장 벽
-  const wall = box(CELL - 2, 9, 1.2, '#3f4a44'); wall.position.set(0, 4.5, -CELL / 2 + 1.8); root.add(wall);
-  for (let r = 0; r < 4; r++) {
-    for (let c = 0; c < 9; c++) {
-      if (Math.random() < 0.22) continue;
-      const b = box(1.5, 1.3, 1.0, ['#a4242e', '#d8b15c', '#3f7d6b', '#2a5fa0', '#f7f0e1'][(r * 9 + c) % 5]);
-      b.position.set(-11 + c * 2.65, 1.5 + r * 2.1, -CELL / 2 + 2.3); root.add(b);
-    }
-  }
-  // 강의 책상 3열
-  for (let i = 0; i < 3; i++) {
-    const d = box(14, 0.3, 1.8, '#c9a06a');
-    d.position.set(-4, 1.8, -2 + i * 5); root.add(d);
-    for (let j = 0; j < 3; j++) {
-      const ch = box(1.4, 0.25, 1.3, '#1b5343');
-      ch.position.set(-9 + j * 5, 1.0, -0.8 + i * 5); root.add(ch);
-    }
-  }
-  // 스크린
-  const screen = new THREE.Mesh(new THREE.PlaneGeometry(13, 5.2), new THREE.MeshBasicMaterial({ color: '#123a2f' }));
-  screen.position.set(-12, 4.6, 2); screen.rotation.y = Math.PI / 2; root.add(screen);
-  screen.userData.hud = 'lecture';
-  screen.userData.label = '강의 스크린 · 강의·채용';
-  root.add(screen);
-  const podium = box(2.6, 3.2, 1.8, '#8a5a2b'); podium.position.set(-9, 1.6, 6); root.add(podium);
-}
-
-function buildUniv(root) {
-  const wall = box(CELL - 2, 7.5, 0.8, '#26344f'); wall.position.set(0, 3.75, -CELL / 2 + 1.4); root.add(wall);
-  // 현수막
-  const banner = new THREE.Group();
-  const cloth = new THREE.Mesh(new THREE.PlaneGeometry(16, 3.6), new THREE.MeshBasicMaterial({ color: '#4467a8' }));
-  banner.add(cloth);
-  const stripe = new THREE.Mesh(new THREE.PlaneGeometry(16, 0.4), new THREE.MeshBasicMaterial({ color: '#f7f0e1' }));
-  stripe.position.y = -1.2; banner.add(stripe);
-  banner.position.set(0, 6.2, -CELL / 2 + 1.9); root.add(banner);
-  // 게시판 (공고)
-  const board = new THREE.Group();
-  const bd = box(7.5, 5, 0.2, '#c9a06a'); board.add(bd);
-  const p = new THREE.Mesh(new THREE.PlaneGeometry(6.8, 4.3), new THREE.MeshBasicMaterial({ color: '#f7f0e1' }));
-  p.position.z = 0.12; board.add(p);
-  for (let i = 0; i < 5; i++) {
-    const note = new THREE.Mesh(new THREE.PlaneGeometry(2.0, 1.3), new THREE.MeshBasicMaterial({ color: ['#ffd98a', '#f3a6a0', '#a8e6cf'][i % 3] }));
-    note.position.set(-2.2 + (i % 3) * 2.3, 1.2 - Math.floor(i / 3) * 1.7, 0.16); board.add(note);
-  }
-  board.position.set(8, 4.2, 2); board.rotation.y = -Math.PI / 2;
-  board.userData.hud = 'jobs';
-  board.userData.label = '공고 게시판 · 채용';
-  root.add(board);
-
-  // 강단 · 책상
-  const desk = box(10, 0.4, 3.4, '#8a5a2b'); desk.position.set(-2, 2.4, -2); root.add(desk);
-  const mon = box(5, 2.8, 0.2, '#0b1a17'); mon.position.set(-2, 4.0, -2.8); root.add(mon);
-  const ms = new THREE.Mesh(new THREE.PlaneGeometry(4.6, 2.5), new THREE.MeshBasicMaterial({ color: '#26344f' }));
-  ms.position.set(-2, 4.0, -2.68); root.add(ms);
-  // 의자들
-  for (let i = 0; i < 12; i++) {
-    const c = box(1.3, 0.24, 1.3, '#2f4a78');
-    c.position.set(-11 + (i % 6) * 4.2, 1.0, 6 + Math.floor(i / 6) * 4);
-    root.add(c);
-  }
-}
-
+/* ── 티티박스 방 인테리어 ─────────────────────────────── */
 function buildTtbox(root) {
   const wall = box(CELL - 2, 6, 0.7, '#3d1f22'); wall.position.set(0, 3, -CELL / 2 + 1.4); root.add(wall);
   // 택배 박스 더미
@@ -617,51 +256,7 @@ function buildTtbox(root) {
   root.add(scr);
 }
 
-function buildAx(root) {
-  const wall = box(CELL - 2, 8, 0.7, '#2b333d'); wall.position.set(0, 4, -CELL / 2 + 1.4); root.add(wall);
-  // 대형 스크린 (지표)
-  const screen = new THREE.Group();
-  const frame = box(14, 7, 0.25, '#0b1a17'); screen.add(frame);
-  const face = new THREE.Mesh(new THREE.PlaneGeometry(13.2, 6.3), new THREE.MeshBasicMaterial({ color: '#12232e' }));
-  face.position.z = 0.14; screen.add(face);
-  const line = [];
-  for (let i = 0; i < 9; i++) {
-    line.push(new THREE.Vector3(-5.8 + i * 1.45, -1.6 + Math.sin(i * 0.9) * 1.4 + i * 0.22, 0.2));
-  }
-  const curve = new THREE.CatmullRomCurve3(line);
-  const tube = new THREE.Mesh(new THREE.TubeGeometry(curve, 40, 0.08, 6, false), new THREE.MeshBasicMaterial({ color: '#d8b15c' }));
-  screen.add(tube);
-  for (let i = 0; i < 3; i++) {
-    const b = box(2.4, 1.4, 0.02, ['#a8e6cf', '#ffd98a', '#f3a6a0'][i]);
-    b.position.set(-4.6 + i * 4.6, 2.3, 0.2); screen.add(b);
-  }
-  screen.position.set(0, 5.4, -CELL / 2 + 1.8);
-  screen.userData.hud = 'ax';
-  screen.userData.label = '전략 스크린 · AX컨설팅';
-  root.add(screen);
-
-  // 회의 테이블
-  const table = box(13, 0.4, 4.4, '#f2e7d2'); table.position.set(0, 2.3, 1.5); root.add(table);
-  for (let i = 0; i < 4; i++) {
-    const leg = box(0.35, 2.2, 0.35, '#3f4a44');
-    leg.position.set(-5.6 + i * 3.7, 1.1, 1.5 + (i < 2 ? -1.6 : 1.6)); root.add(leg);
-  }
-  for (let i = 0; i < 8; i++) {
-    const side = i % 2 === 0 ? -1 : 1;
-    const ch = box(1.6, 1.4, 1.6, '#3f4a44');
-    ch.position.set(-5.4 + Math.floor(i / 2) * 3.6, 1.3, 1.5 + side * 3.2);
-    ch.rotation.y = side * -0.2;
-    root.add(ch);
-  }
-  // 유리 파티션
-  const glass = new THREE.Mesh(new THREE.PlaneGeometry(CELL - 6, 6), new THREE.MeshLambertMaterial({ color: '#9fd6e6', transparent: true, opacity: 0.18 }));
-  glass.position.set(0, 3.4, CELL / 2 - 4); glass.rotation.y = Math.PI; root.add(glass);
-}
-
-const BUILDERS = {
-  studio: buildStudio, study: buildStudy, nest: buildNest, shorts: buildShorts,
-  teatime: buildTeatime, class: buildClass, univ: buildUniv, ttbox: buildTtbox, ax: buildAx
-};
+const BUILDERS = { ttbox: buildTtbox };
 
 /* ── 스카이/조명 ──────────────────────────────────────── */
 const skyColors = {
@@ -693,10 +288,6 @@ function applyMood(mood, weather) {
     world.hemi.groundColor.set(m === 'night' ? '#0a1a15' : '#2a3a35');
   }
   if (world.stars) world.stars.visible = m === 'night';
-  if (world.windowPane) {
-    const c = m === 'night' ? '#0e2a44' : m === 'dusk' ? '#c07a4f' : '#5fa7c4';
-    world.windowPane.material.color.set(c);
-  }
   state.mood = m;
   document.querySelectorAll('[data-mood]').forEach((b) => b.setAttribute('aria-pressed', String(b.getAttribute('data-mood') === m)));
 }
@@ -813,119 +404,44 @@ function makeParticles(count, color, sizeY, speed) {
 }
 
 /* ── HUD 콘텐츠 ───────────────────────────────────────── */
-function projectRows(zoneId, limit) {
-  const rows = D.PROJECTS.filter((p) => p.zone === zoneId).slice(0, limit || 4);
+function projectRows(zoneId) {
+  const rows = D.PROJECTS.filter((p) => p.zone === zoneId);
   if (!rows.length) return '<ul><li>이 방에 연결된 프로젝트가 아직 없습니다.</li></ul>';
-  return '<ul>' + rows.map((p) => '<li>' + p.title + ' — <b>' + p.status + '</b></li>').join('') + '</ul>';
+  return '<ul>' + rows.map((p) => '<li>' + p.title + ' — <b>' + p.status + '</b> · ' + p.progress + '% · 다음 ' + p.next + '</li>').join('') + '</ul>';
 }
 function botRows(zoneId) {
   const rows = D.BOTS.filter((b) => b.zone === zoneId);
   if (!rows.length) return '<ul><li>담당 봇 없음</li></ul>';
   return '<ul>' + rows.map((b) => '<li>' + b.emoji + ' ' + b.name + ' · ' + D.ruleToText(b.rule) + '</li>').join('') + '</ul>';
 }
+const HUD_CLOSE = '<div class="hud-actions"><button class="btn btn-sm" type="button" data-hud-close>닫기</button></div>';
 
 const HUD = {
-  projects: () => ({
-    title: '🖥️ 모니터 3대 · 프로젝트 보드',
-    tag: '작업실',
-    html: '<p>모니터마다 다른 일을 띄워 둡니다. 왼쪽은 멘토링, 가운데는 전체 현황, 오른쪽은 자동화 결과.</p>' +
-      projectRows('studio', 3) +
-      '<div class="hud-actions"><button class="btn btn-sm btn-primary" data-hud-goto="projects">프로젝트 섹션 열기</button>' +
-      '<button class="btn btn-sm" data-hud-close>닫기</button></div>'
-  }),
-  automation: () => ({
-    title: '💻 노트북 2대 · 자동화',
-    tag: '작업실',
-    html: '<p>노트북은 봇 스케줄과 결과물 확인용입니다. 지금 가동 중: <b>' + D.BOTS.length + '종</b>.</p>' +
-      '<ul>' + D.BOTS.slice(0, 4).map((b) => '<li>' + b.name + ' — ' + D.ruleToText(b.rule) + ' · ' + b.last.title + '</li>').join('') + '</ul>' +
-      '<div class="hud-actions"><button class="btn btn-sm btn-primary" data-hud-goto="automation">자동화 섹션</button>' +
-      '<button class="btn btn-sm" data-hud-close>닫기</button></div>'
-  }),
-  week: () => {
-    const days = D.thisWeek();
-    const t = days.find((d) => d.isToday) || days[0];
-    return {
-      title: '🗓️ 게시판 · 이번 주',
-      tag: '작업실',
-      html: '<p>' + t.month + '/' + t.date + ' (' + t.label + ') 일정 ' + t.items.length + '건.</p>' +
-        '<ul>' + (t.items.length ? t.items.map((i) => '<li>' + i.t + ' ' + i.title + '</li>').join('') : '<li>오늘은 비어 있습니다.</li>') + '</ul>' +
-        '<div class="hud-actions"><button class="btn btn-sm btn-primary" data-hud-goto="week">타임라인 열기</button>' +
-        '<button class="btn btn-sm" data-hud-close>닫기</button></div>'
-    };
-  },
-  shorts: () => {
-    const bot = D.BOTS.find((b) => b.id === 'shorts-bot');
-    return {
-      title: '🎬 쇼츠 카메라 · 오늘 결과물',
-      tag: 'AXroa 쇼츠 스튜디오',
-      html: '<p>오늘 08:00 자동 발행분입니다. (샘플 카드)</p>' +
-        '<div style="background:#0a2b23;border:1px solid #d8b15c;border-radius:8px;padding:8px;font-size:11px;color:#f7f0e1">' +
-        '<b style="color:#ffd98a">' + bot.last.title + '</b><br>' + bot.last.meta + '</div>' +
-        '<div class="hud-actions"><button class="btn btn-sm btn-primary" data-hud-result="shorts-bot">결과물 카드 열기</button>' +
-        '<button class="btn btn-sm" data-hud-close>닫기</button></div>'
-    };
-  },
   ttbox: () => ({
     title: '📦 TT BOX · 운영·정산',
     tag: '티티박스 방',
     html: '<p>주문·결제 흐름과 정산 대사 항목을 확인합니다. 최근 배포 실패 3건은 재배포 절차로 정리했습니다.</p>' +
-      projectRows('ttbox', 3) + botRows('ttbox') +
-      '<div class="hud-actions"><button class="btn btn-sm btn-primary" data-hud-goto="projects">프로젝트 보기</button>' +
-      '<button class="btn btn-sm" data-hud-close>닫기</button></div>'
+      projectRows('ttbox') + botRows('ttbox') + HUD_CLOSE
   }),
-  ax: () => ({
-    title: '📈 AX컨설팅 · 전략 스크린',
-    tag: 'AX컨설팅 방',
-    html: '<p>비공개 고객사 지표와 제안서 목차. 금액·계약 조건은 이 화면에 넣지 않습니다.</p>' +
-      projectRows('ax', 3) + botRows('ax') +
-      '<div class="hud-actions"><button class="btn btn-sm btn-primary" data-hud-goto="projects">프로젝트 보기</button>' +
-      '<button class="btn btn-sm" data-hud-close>닫기</button></div>'
-  }),
-  jobs: () => ({
-    title: '📢 공고 게시판 · 채용',
-    tag: '동명대학교 방',
-    html: '<p>공고봇(매일 07:00)·겸임봇(매주 월 06:00)이 모은 공고를 조건 대조표로 정리합니다.</p>' +
-      projectRows('univ', 3) + botRows('univ') +
-      '<div class="hud-actions"><button class="btn btn-sm btn-primary" data-hud-goto="projects">채용 프로젝트</button>' +
-      '<button class="btn btn-sm" data-hud-close>닫기</button></div>'
-  }),
-  mentoring: () => ({
-    title: '🧑‍🏫 화이트보드 · 멘토링',
-    tag: '김해 AI 스터디실',
-    html: '<p>멘티는 이니셜(A·B·C)로만 표기합니다. 이번 주 과제 점검은 수요일 09:00.</p>' +
-      projectRows('study', 3) + botRows('study') +
-      '<div class="hud-actions"><button class="btn btn-sm btn-primary" data-hud-goto="projects">멘토링 프로젝트</button>' +
-      '<button class="btn btn-sm" data-hud-close>닫기</button></div>'
-  }),
-  lecture: () => ({
-    title: '📚 강의 스크린 · 강의·채용',
-    tag: '강의실&서재',
-    html: '<p>강의 자료와 전문가 풀 서류가 모여 있습니다. 12.11 동명대 특강 준비 중.</p>' +
-      projectRows('class', 4) + botRows('class') +
-      '<div class="hud-actions"><button class="btn btn-sm btn-primary" data-hud-goto="projects">프로젝트 보기</button>' +
-      '<button class="btn btn-sm" data-hud-close>닫기</button></div>'
-  }),
-  nest: () => ({
-    title: '🪺 둥지',
-    tag: '개인공간',
-    html: '<p>둥지봇이 일요일 09:00에 한 주를 정리합니다. 여기는 아무것도 하지 않는 방.</p>' +
-      '<ul><li>이번 주 회고 템플릿 준비됨</li><li>다음 주 목표 3개 후보</li><li>BGM: Ambient No.12</li></ul>' +
-      '<div class="hud-actions"><button class="btn btn-sm btn-primary" data-hud-goto="minihome">미니홈피 가기</button>' +
-      '<button class="btn btn-sm" data-hud-close>닫기</button></div>'
-  }),
-  teatime: () => ({
-    title: '☕ 티타임 라운지 · 원탁',
-    tag: '티타임 라운지',
-    html: '<p>회의가 열리는 자리입니다. 12명(BRH10 + 하티비잡스 + 봇 10종)이 모여 순서대로 브리핑합니다.</p>' +
-      '<div class="hud-actions"><button class="btn btn-sm btn-primary" data-hud-meeting>📢 회의 소집</button>' +
-      '<button class="btn btn-sm" data-hud-close>닫기</button></div>'
-  })
+  bot: (id) => {
+    const b = D.automations().find((x) => x.id === id);
+    if (!b) return null;
+    const zone = ZONES.find((z) => z.id === b.zone);
+    return {
+      title: b.emoji + ' ' + b.name,
+      tag: (zone ? zone.name : '티티박스 방') + ' 담당',
+      html: '<p>' + b.duty + '</p>' +
+        '<ul><li>주기: ' + b.ruleText + ' · 다음 실행 ' + b.nextText + '</li>' +
+        '<li>최근 결과: ' + b.last.title + '</li><li>' + b.last.meta + '</li></ul>' + HUD_CLOSE
+    };
+  }
 };
 
-function openHud(key) {
+function openHud(key, arg) {
   const make = HUD[key];
   if (!make || !hudEl) return;
-  const data = make();
+  const data = make(arg);
+  if (!data) return;
   hudBody.innerHTML =
     '<h5>' + data.title + '</h5><span class="hud-tag">' + data.tag + '</span>' + data.html;
   hudEl.hidden = false;
@@ -935,20 +451,7 @@ function closeHud() { if (hudEl) hudEl.hidden = true; }
 
 if (hudEl) {
   hudEl.addEventListener('click', (e) => {
-    if (e.target.closest('[data-hud-close]') || e.target.closest('#hud-close')) { closeHud(); return; }
-    const g = e.target.closest('[data-hud-goto]');
-    if (g) {
-      closeHud();
-      const el = document.getElementById(g.getAttribute('data-hud-goto'));
-      if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' });
-      return;
-    }
-    const r = e.target.closest('[data-hud-result]');
-    if (r) { closeHud(); const btn = document.querySelector('[data-result="' + r.getAttribute('data-hud-result') + '"]'); if (btn) btn.click(); return; }
-    if (e.target.closest('[data-hud-meeting]')) {
-      closeHud();
-      document.querySelectorAll('[data-action="meeting"]')[0] && document.querySelectorAll('[data-action="meeting"]')[0].click();
-    }
+    if (e.target.closest('[data-hud-close]') || e.target.closest('#hud-close')) closeHud();
   });
 }
 
@@ -967,26 +470,15 @@ function flyTo(pos, target, dur) {
 }
 
 const PRESETS = {
-  overview: () => [new THREE.Vector3(60, 74, 96), new THREE.Vector3(0, 1, 0)],
-  studio: () => [new THREE.Vector3(-37 + 24, 21, -37 + 27), new THREE.Vector3(-37, 4, -37)],
-  top: () => [new THREE.Vector3(0, 132, 2), new THREE.Vector3(0, 0, 0)],
+  overview: () => [new THREE.Vector3(17, 20, 27), new THREE.Vector3(0, 1, 0)],
+  near: () => [new THREE.Vector3(14, 13, 19), new THREE.Vector3(0, 3, 0)],
+  top: () => [new THREE.Vector3(0, 46, 1), new THREE.Vector3(0, 0, 0)],
   first: () => {
     const p = world.avatar ? world.avatar.position : new THREE.Vector3();
     return [new THREE.Vector3(p.x, 3.2, p.z + 1.2), new THREE.Vector3(p.x, 3.0, p.z - 60)];
   }
 };
 
-function focusZone(id) {
-  const idx = zoneById(id);
-  if (idx < 0) return;
-  const c = zoneCenter(idx);
-  const pos = new THREE.Vector3(c.x + 17, 16, c.z + 22);
-  const tgt = new THREE.Vector3(c.x, 3.4, c.z);
-  flyTo(pos, tgt, 1.35);
-  document.querySelectorAll('.warp').forEach((b) => b.setAttribute('aria-pressed', String(b.getAttribute('data-zone') === id)));
-  document.querySelectorAll('[data-preset]').forEach((b) => b.setAttribute('aria-pressed', 'false'));
-  closeHud();
-}
 function setPreset(name) {
   const p = PRESETS[name];
   if (!p) return;
@@ -1003,7 +495,7 @@ function setWalk(on) {
   if (joy) joy.setAttribute('data-on', String(state.walk));
   if (world.controls) world.controls.enabled = !state.walk;
   const hint = document.getElementById('stage-hint');
-  if (hint) hint.textContent = state.walk ? '🚶 WASD / 조이스틱으로 BRH10 산책 · Space 점프 · ESC 해제' : '🖱️ 드래그 회전 · 휠/핀치 줌 · 모니터 클릭 → HUD · WASD 산책';
+  if (hint) hint.textContent = state.walk ? '🚶 WASD / 조이스틱으로 BRH10 산책 · Space 점프 · ESC 해제' : '🖱️ 드래그 회전 · 휠/핀치 줌 · 박스·스크린·봇 클릭 → HUD · WASD 산책';
   if (state.walk && world.avatar) {
     // 카메라를 캐릭터 뒤로
     const p = world.avatar.position;
@@ -1014,16 +506,14 @@ function setWalk(on) {
 /* ── 봇 순찰 ─────────────────────────────────────────── */
 function botTarget(bot) {
   const info = world.botState[bot.id];
-  const zoneId = bot.patrol[info.idx % bot.patrol.length];
-  const c = zoneOf(zoneId);
-  const a = info.seed;
-  return new THREE.Vector3(c.x + Math.cos(a) * 9, PLATFORM_Y, c.z + Math.sin(a) * 9);
+  const pt = PATROL[info.idx % PATROL.length];
+  return new THREE.Vector3(pt[0], PLATFORM_Y, pt[1]);
 }
 function updateBots(dt, t) {
   BOTS.forEach((bot) => {
     const g = world.bots[bot.id];
     const st = world.botState[bot.id];
-    if (!g || !st || state.meeting) return;
+    if (!g || !st) return;
     if (st.pause > 0) {
       // 도착 후 업무 모션 (바운스 / 회전 / 스쿼시)
       st.pause -= dt;
@@ -1058,96 +548,6 @@ function updateBots(dt, t) {
   });
 }
 
-/* ── 회의 ────────────────────────────────────────────── */
-const meeting = { active: false, order: [], i: 0, onSpeaker: null, onDone: null, slots: [] };
-
-function meetingPeople() {
-  const p = [];
-  if (world.avatar) p.push(world.avatar);
-  if (world.assistant) p.push(world.assistant);
-  BOTS.forEach((b) => { if (world.bots[b.id]) p.push(world.bots[b.id]); });
-  return p;
-}
-function buildMeetingSlots() {
-  const c = zoneOf('teatime');
-  const slots = [];
-  for (let i = 0; i < 12; i++) {
-    const a = (i / 12) * Math.PI * 2 - Math.PI / 2;
-    slots.push(new THREE.Vector3(c.x + Math.cos(a) * 7.9, PLATFORM_Y, c.z + Math.sin(a) * 7.9));
-  }
-  return slots;
-}
-function startMeeting(opts) {
-  meeting.active = true;
-    state.meeting = true;
-  meeting.order = (opts && opts.order) || [];
-  meeting.onSpeaker = (opts && opts.onSpeaker) || function () {};
-  meeting.onDone = (opts && opts.onDone) || function () {};
-  meeting.i = 0;
-  meeting.slots = buildMeetingSlots();
-  const c = zoneOf('teatime');
-  flyTo(new THREE.Vector3(c.x + 16, 18, c.z + 21), new THREE.Vector3(c.x, 2.6, c.z), 1.6);
-
-  // 12명 배치: BRH10, 하티비잡스, 봇 10
-  const people = meetingPeople();
-  people.forEach((g, i) => {
-    g.userData.meetingFrom = g.position.clone();
-    g.userData.meetingTo = meeting.slots[i] || meeting.slots[0];
-    if (g.userData.tag) g.userData.tag.visible = false; // 발언자만 이름표 표시
-    if (g.userData.botId) g.userData.savedPatrol = true;
-  });
-  // 도착 후 발언 시작
-  setTimeout(() => { if (meeting.active) meeting.onSpeaker(0, meetingName(0)); }, 1700);
-}
-function meetingName(i) {
-  if (i === 0) return 'BRH10';
-  if (i === 1) return '하티비잡스';
-  return BOTS[i - 2] ? BOTS[i - 2].name : '';
-}
-function nextSpeaker() {
-  if (!meeting.active) return;
-  meeting.i++;
-  if (meeting.i >= 12) { endMeeting(true); return; }
-  meeting.onSpeaker(meeting.i, meetingName(meeting.i));
-}
-function endMeeting(finished) {
-  if (!meeting.active) { return; }
-  meeting.active = false;
-  state.meeting = false;
-  const people = meetingPeople();
-  people.forEach((g) => {
-    if (g.userData.meetingFrom && !g.userData.botId) g.position.copy(g.userData.meetingFrom);
-    g.scale.setScalar(1);
-    if (g.userData.tag) g.userData.tag.visible = true;
-  });
-  if (world.spot) world.spot.visible = false;
-  if (finished && meeting.onDone) meeting.onDone();
-  meeting.order = [];
-}
-function meetingUpdate(dt, t) {
-  if (!meeting.active) return;
-  const people = meetingPeople();
-  people.forEach((g, i) => {
-    const to = g.userData.meetingTo;
-    if (!to) return;
-    g.position.lerp(to, Math.min(1, dt * 4.6));
-    // 원탁 중심 바라보기
-    const c = zoneOf('teatime');
-    g.rotation.y = Math.atan2(c.x - g.position.x, c.z - g.position.z);
-    if (g.userData.tag) g.userData.tag.visible = (i === meeting.i);
-    const speaking = i === meeting.i;
-    const base = g.userData.botId ? 1.25 : 1.05;
-    g.scale.setScalar(speaking ? base + 0.2 : base);
-    if (speaking) {
-      g.position.y = to.y + Math.abs(Math.sin(t * 6)) * 0.2;
-      if (world.spot) {
-        world.spot.visible = true;
-        world.spot.position.set(g.position.x, PLATFORM_Y + 0.06, g.position.z);
-      }
-    }
-  });
-}
-
 /* ── 3D 초기화 ────────────────────────────────────────── */
 function initThree() {
   const small = window.matchMedia && window.matchMedia('(max-width: 640px)').matches;
@@ -1161,14 +561,14 @@ function initThree() {
   scene.fog = new THREE.Fog('#cfe6d8', 120, 260);
 
   const camera = new THREE.PerspectiveCamera(48, (stage.clientWidth || 800) / (stage.clientHeight || 420), 0.1, 700);
-  camera.position.set(60, 74, 96);
+  camera.position.set(17, 20, 27);
 
   const controls = new OrbitControls(camera, canvas);
-  controls.target.set(0, 2, 0);
+  controls.target.set(0, 1, 0);
   controls.enableDamping = true;
   controls.dampingFactor = 0.07;
   controls.minDistance = 10;
-  controls.maxDistance = 230;
+  controls.maxDistance = 120;
   controls.maxPolarAngle = Math.PI / 2.08;
   controls.enablePan = true;
   controls.autoRotateSpeed = 0.55;
@@ -1215,10 +615,10 @@ function initThree() {
   world.renderer = renderer; world.hemi = hemi; world.sun = sun; world.fill = fill;
   world.skyDome = skyDome; world.stars = stars; world.ground = ground;
 
-  // 9개 존
+  // 티티박스 방 (data.js ZONES에 남은 방)
   const zoneGroup = new THREE.Group();
-  ZONES.forEach((z, i) => {
-    const c = zoneCenter(i);
+  ZONES.forEach((z) => {
+    const c = zoneCenter();
     const g = new THREE.Group();
     g.position.copy(c);
 
@@ -1234,7 +634,7 @@ function initThree() {
     edge.position.y = -1.8;
     g.add(edge);
 
-    const label = labelSprite((i + 1) + '. ' + z.name, z.color, z.short);
+    const label = labelSprite(z.name, z.color, 'TT BOX');
     label.position.set(0, 9.2, -CELL / 2 - 1.2);
     g.add(label);
 
@@ -1242,13 +642,13 @@ function initThree() {
     g.add(inner);
     (BUILDERS[z.id] || function () {})(inner);
 
-    // 바닥 클릭 → 존 포커스
+    // 바닥 클릭 → 방 가까이
     top.userData.zone = z.id;
     g.userData.zoneId = z.id;
 
     // 크리스마스 장식
     const xmas = new THREE.Group();
-    const tree = makeTree(i === 0 ? 0.62 : 0.55);
+    const tree = makeTree(0.55);
     tree.position.set(CELL / 2 - 5.0, 0, CELL / 2 - 5.0);
     xmas.add(tree);
     xmas.add(place(makeGift(0.75, '#c9303a'), CELL / 2 - 7.4, 0, CELL / 2 - 4.4));
@@ -1269,35 +669,9 @@ function initThree() {
   });
   scene.add(zoneGroup);
 
-  // 브리지
-  const bridgeMat = mat('#2b5b4c');
-  const bridgeEdge = new THREE.MeshBasicMaterial({ color: '#d8b15c' });
-  for (let r = 0; r < 3; r++) {
-    for (let c = 0; c < 3; c++) {
-      const i = r * 3 + c;
-      const p = zoneCenter(i);
-      if (c < 2) {
-        const b = new THREE.Mesh(new THREE.BoxGeometry(GAP + 2, 0.5, 4.4), bridgeMat);
-        b.position.set(p.x + STEP / 2, PLATFORM_Y - 0.2, p.z);
-        scene.add(b);
-        const l = new THREE.Mesh(new THREE.BoxGeometry(GAP + 2, 0.12, 0.2), bridgeEdge);
-        l.position.set(p.x + STEP / 2, PLATFORM_Y + 0.1, p.z - 2.2); scene.add(l);
-        const l2 = l.clone(); l2.position.z = p.z + 2.2; scene.add(l2);
-      }
-      if (r < 2) {
-        const b = new THREE.Mesh(new THREE.BoxGeometry(4.4, 0.5, GAP + 2), bridgeMat);
-        b.position.set(p.x, PLATFORM_Y - 0.2, p.z + STEP / 2);
-        scene.add(b);
-        const l = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.12, GAP + 2), bridgeEdge);
-        l.position.set(p.x - 2.2, PLATFORM_Y + 0.1, p.z + STEP / 2); scene.add(l);
-        const l2 = l.clone(); l2.position.x = p.x + 2.2; scene.add(l2);
-      }
-    }
-  }
-
   // 캐릭터
   const avatar = makeCharacter({ body: '#2f8f7a' });
-  avatar.position.set(-38.5, PLATFORM_Y, -34.5);
+  avatar.position.set(1, PLATFORM_Y, 9);
   scene.add(avatar);
   const aid = labelSprite('BRH10', '#d8b15c', '나');
   aid.scale.set(2.9, 0.72, 1); aid.position.set(0, 3.55, 0);
@@ -1305,32 +679,16 @@ function initThree() {
   avatar.userData.tag = aid;
   world.avatar = avatar;
 
-  const assistant = makeCharacter({ body: '#6b4a8f', head: '#f2dcc0' });
-  assistant.position.set(-34.8, PLATFORM_Y, -33.2);
-  scene.add(assistant);
-  const hid = labelSprite('ㅎ 하티비잡스', '#f3a6a0', '비서');
-  hid.scale.set(4.6, 1.15, 1); hid.position.set(0, 3.55, 0);
-  assistant.add(hid);
-  assistant.userData.tag = hid;
-  world.assistant = assistant;
-
-  // 회의 발언자 스포트라이트
-  const spot = new THREE.Mesh(new THREE.CircleGeometry(1.8, 26), new THREE.MeshBasicMaterial({ color: '#ffd98a', transparent: true, opacity: 0.4, depthWrite: false }));
-  spot.rotation.x = -Math.PI / 2;
-  spot.visible = false;
-  scene.add(spot);
-  world.spot = spot;
-
-  // 봇 10종
+  // 봇 (라이브창고봇) — 순찰 경로에서 시작, 여럿이면 경로 위에 나눠 선다
   world.bots = {};
   world.botState = {};
   BOTS.forEach((bot, i) => {
     const g = makeBot(bot, i);
-    const c = zoneOf(bot.zone);
-    g.position.set(c.x + Math.cos(i * 0.9) * 8, PLATFORM_Y, c.z + Math.sin(i * 0.9) * 8);
+    const start = (i * 2) % PATROL.length;
+    g.position.set(PATROL[start][0], PLATFORM_Y, PATROL[start][1]);
     scene.add(g);
     world.bots[bot.id] = g;
-    world.botState[bot.id] = { idx: 0, seed: i * 0.7, speed: 3.2 + (i % 3) * 0.5, pause: 0, animStart: 0 };
+    world.botState[bot.id] = { idx: start + 1, seed: i * 0.7, speed: 3.2 + (i % 3) * 0.5, pause: 0, animStart: 0 };
   });
 
   // 비 · 눈
@@ -1365,17 +723,6 @@ function initThree() {
   setupResize(renderer, camera);
   setupFullscreen();
 
-  // 워프 버튼
-  const warpList = document.getElementById('warp-list');
-  if (warpList) {
-    warpList.innerHTML = ZONES.map((z, i) =>
-      '<button class="warp" type="button" data-zone="' + z.id + '" aria-pressed="false" title="' + z.desc + '">' + (i + 1) + '. ' + z.emoji + ' ' + z.short + '</button>'
-    ).join('');
-    warpList.addEventListener('click', (e) => {
-      const b = e.target.closest('[data-zone]');
-      if (b) focusZone(b.getAttribute('data-zone'));
-    });
-  }
   document.querySelectorAll('[data-preset]').forEach((b) => {
     b.addEventListener('click', () => setPreset(b.getAttribute('data-preset')));
   });
@@ -1426,7 +773,7 @@ function setupRaycast(scene, camera, el) {
       let o = hits[0].object;
       while (o && !o.userData.botId) o = o.parent;
       if (o && o.userData.botId) {
-        if (window.BRVoice) window.BRVoice.openBot(o.userData.botId);
+        openHud('bot', o.userData.botId);
         return;
       }
     }
@@ -1508,7 +855,6 @@ function setupJoystick() {
 function moveAvatar(dt) {
   const a = world.avatar;
   if (!a) return;
-  if (state.meeting) return; // 회의 중에는 자리를 지킨다
   let ix = 0, iz = 0;
   if (keys['w']) iz -= 1;
   if (keys['s']) iz += 1;
@@ -1519,8 +865,8 @@ function moveAvatar(dt) {
   if (len > 0.05 && state.walk) {
     ix /= Math.max(1, len); iz /= Math.max(1, len);
     const speed = 11 * dt;
-    a.position.x = clamp(a.position.x + ix * speed, -HALF, HALF);
-    a.position.z = clamp(a.position.z + iz * speed, -HALF, HALF);
+    a.position.x = clamp(a.position.x + ix * speed, -EDGE, EDGE);
+    a.position.z = clamp(a.position.z + iz * speed, -EDGE, EDGE);
     a.rotation.y = Math.atan2(ix, iz) + Math.PI;
     a.userData.walkPhase = (a.userData.walkPhase || 0) + dt * 9;
   }
@@ -1530,13 +876,6 @@ function moveAvatar(dt) {
     a.position.y = PLATFORM_Y + Math.sin(Math.max(0, a.userData.jump) * Math.PI) * 2.2;
   } else {
     a.position.y = PLATFORM_Y + (len > 0.05 && state.walk ? Math.abs(Math.sin(a.userData.walkPhase || 0)) * 0.12 : 0);
-  }
-  // 비서가 따라오기
-  const as = world.assistant;
-  if (as) {
-    const target = new THREE.Vector3(a.position.x + 3.2, PLATFORM_Y, a.position.z + 2.6);
-    as.position.lerp(target, Math.min(1, dt * 2.4));
-    as.rotation.y = Math.atan2(a.position.x - as.position.x, a.position.z - as.position.z);
   }
   // 카메라 팔로우
   if (state.walk && world.controls) {
@@ -1569,7 +908,6 @@ function animate(now) {
   }
 
   updateBots(dt, t);
-  meetingUpdate(dt, t);
   moveAvatar(dt);
 
   // 파티클
@@ -1641,29 +979,9 @@ function fallback(reason) {
   if (stageMsg) {
     stageMsg.hidden = false;
     stageMsg.innerHTML =
-      '<b style="color:#ffd98a">3D 월드를 열 수 없어 사진 미니룸으로 대체했습니다.</b><br>' +
+      '<b style="color:#ffd98a">3D 월드를 열 수 없습니다.</b><br>' +
       '<span style="font-size:11.5px;opacity:.85">' + (reason || 'WebGL을 사용할 수 없습니다.') + '</span><br><br>' +
-      '<span style="font-size:11px">아래 방을 누르면 해당 업무 섹션으로 이동합니다.</span><br>' +
-      '<div style="display:flex;flex-wrap:wrap;gap:4px;justify-content:center;margin-top:8px">' +
-      ZONES.map((z, i) => '<button class="warp" type="button" data-fb="' + z.id + '">' + (i + 1) + '. ' + z.emoji + ' ' + z.short + '</button>').join('') +
-      '</div>';
-    stageMsg.addEventListener('click', (e) => {
-      const b = e.target.closest('[data-fb]');
-      if (!b) return;
-      const id = b.getAttribute('data-fb');
-      const map = { studio: 'projects', study: 'projects', nest: 'minihome', shorts: 'automation', teatime: 'console', class: 'projects', univ: 'week', ttbox: 'automation', ax: 'projects' };
-      const el = document.getElementById(map[id] || 'projects');
-      if (el) el.scrollIntoView({ behavior: 'smooth' });
-    });
-  }
-  if (stage) {
-    stage.style.background = '#04150f url("./assets/studio-room.svg") center/cover no-repeat';
-    stage.style.minHeight = '380px';
-  }
-  // 워프 버튼은 안내용으로 채움
-  const warpList = document.getElementById('warp-list');
-  if (warpList && !warpList.children.length) {
-    warpList.innerHTML = ZONES.map((z, i) => '<button class="warp" type="button" disabled>' + (i + 1) + '. ' + z.emoji + ' ' + z.short + '</button>').join('');
+      '<span style="font-size:11px">하드웨어 가속을 켜거나 다른 브라우저(크롬·엣지 최신판)로 열어 주세요.</span>';
   }
   window.BRWorld = api;
   window.dispatchEvent(new CustomEvent('brworld:ready'));
@@ -1672,7 +990,6 @@ function fallback(reason) {
 /* ── 공개 API ────────────────────────────────────────── */
 const api = {
   get ready() { return state.ready; },
-  focusZone,
   setPreset,
   setWalk,
   openHud,
@@ -1687,9 +1004,6 @@ const api = {
     }
     if (world.snowFall) world.snowFall.visible = state.season || (state.weather && state.weather.snow > 0);
   },
-  startMeeting,
-  nextSpeaker,
-  endMeeting,
   weather() { return state.weather; },
   pause() { paused = true; },
   resume() { paused = false; },
